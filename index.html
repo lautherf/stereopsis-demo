@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>双目视差 → 立体</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<style>
+  :root{
+    --bg:#06080d;
+    --panel:#0d131f;
+    --line:#1c2839;
+    --text:#e6eef8;
+    --dim:#8797ad;
+    --cyan:#5fe6ff;
+    --violet:#9b8cff;
+    --amber:#ffcb6b;
+    --maxw:1060px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:
+      radial-gradient(900px 500px at 20% -10%, rgba(66,140,255,.10), transparent 60%),
+      radial-gradient(800px 460px at 90% 0%, rgba(150,110,255,.10), transparent 60%),
+      var(--bg);
+    color:var(--text);
+    font-family:"Noto Sans SC",-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    font-weight:400;
+    line-height:1.75;
+    -webkit-font-smoothing:antialiased;
+    padding:0 20px 80px;
+  }
+  .wrap{max-width:var(--maxw);margin:0 auto;}
+
+  header{padding:56px 0 28px;}
+  .kicker{
+    font-size:12px;letter-spacing:.28em;color:var(--cyan);
+    text-transform:uppercase;font-weight:500;opacity:.85;margin-bottom:14px;
+  }
+  h1{
+    font-size:clamp(26px,4.6vw,42px);line-height:1.25;margin:0 0 14px;
+    font-weight:700;letter-spacing:-.01em;
+    background:linear-gradient(100deg,#ffffff 10%,#8fe7ff 55%,#b0a4ff 95%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .lede{font-size:clamp(14px,1.7vw,16px);color:var(--dim);max-width:64ch;margin:0;}
+  .lede b{color:var(--text);font-weight:500;}
+
+  section{margin-top:52px;}
+  h2{
+    font-size:clamp(17px,2.3vw,21px);font-weight:700;margin:0 0 6px;
+    display:flex;align-items:baseline;gap:12px;
+  }
+  h2 .num{
+    font-size:12px;font-weight:600;color:var(--cyan);letter-spacing:.1em;
+    border:1px solid rgba(95,230,255,.35);border-radius:5px;
+    padding:1px 7px;line-height:1.5;flex:none;
+  }
+  .h2sub{color:var(--dim);font-size:14px;margin:0 0 22px;}
+
+  /* ===== 舞台 ===== */
+  .stage{
+    position:relative;width:100%;aspect-ratio:2.1/1;
+    border:1px solid var(--line);border-radius:14px;overflow:hidden;
+    background:#070a11;
+    box-shadow:0 24px 60px -30px rgba(0,0,0,.9), inset 0 0 0 1px rgba(255,255,255,.02);
+  }
+  .stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;}
+
+  .controls{
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
+    gap:14px;margin-top:16px;
+  }
+  .ctl{
+    background:rgba(13,19,31,.75);border:1px solid var(--line);border-radius:11px;
+    padding:12px 14px;
+  }
+  .ctl .lab{
+    display:flex;justify-content:space-between;align-items:baseline;
+    font-size:12px;color:var(--dim);letter-spacing:.02em;margin-bottom:9px;
+  }
+  .ctl .lab b{color:var(--text);font-weight:500;font-size:13px;font-variant-numeric:tabular-nums;}
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:3px;border-radius:3px;
+    background:linear-gradient(90deg,var(--cyan),var(--violet));outline:none;cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:15px;height:15px;border-radius:50%;
+    background:#0b1018;border:2px solid var(--cyan);cursor:pointer;
+    box-shadow:0 0 10px rgba(95,230,255,.55);
+  }
+  input[type=range]::-moz-range-thumb{
+    width:15px;height:15px;border-radius:50%;background:#0b1018;
+    border:2px solid var(--cyan);cursor:pointer;
+  }
+  .seg{display:flex;gap:6px;}
+  .seg button{
+    flex:1;padding:7px 0;font-size:13px;font-family:inherit;cursor:pointer;
+    background:transparent;color:var(--dim);
+    border:1px solid var(--line);border-radius:8px;transition:.18s;
+  }
+  .seg button.on{
+    background:rgba(95,230,255,.12);color:var(--cyan);border-color:rgba(95,230,255,.5);
+  }
+  .chk{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--dim);cursor:pointer;padding:4px 0;}
+  .chk input{appearance:none;width:34px;height:19px;border-radius:19px;background:#182333;
+    border:1px solid var(--line);position:relative;cursor:pointer;transition:.2s;flex:none;}
+  .chk input::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;
+    border-radius:50%;background:#586b85;transition:.2s;}
+  .chk input:checked{background:rgba(95,230,255,.2);border-color:rgba(95,230,255,.5);}
+  .chk input:checked::after{left:17px;background:var(--cyan);box-shadow:0 0 8px rgba(95,230,255,.7);}
+
+  .readout{
+    margin-top:14px;display:flex;flex-wrap:wrap;gap:6px 22px;
+    font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums;
+    border-left:2px solid var(--line);padding-left:14px;
+  }
+  .readout b{color:var(--text);font-weight:500;}
+  .readout .ok{color:#6ee7a8;}
+  .readout .warn{color:var(--amber);}
+
+  /* ===== 图解 ===== */
+  .diagram{
+    border:1px solid var(--line);border-radius:14px;background:rgba(13,19,31,.5);
+    padding:26px 20px 30px;
+  }
+  .diagram svg{width:100%;height:auto;display:block;max-width:700px;margin:0 auto;overflow:visible;}
+  .dlabel{font-family:"Noto Sans SC",sans-serif;font-size:13px;fill:var(--dim);}
+  .dlabel.strong{fill:var(--text);font-weight:500;}
+
+  .trio{
+    display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;
+    max-width:700px;margin:6px auto 0;
+  }
+  .trio .cell{
+    border:1px solid var(--line);border-radius:10px;padding:16px 10px;text-align:center;
+    background:rgba(8,12,20,.6);
+  }
+  .trio .cell .tt{font-size:13px;color:var(--text);font-weight:500;}
+  .trio .cell .dd{font-size:11.5px;color:var(--dim);margin-top:4px;line-height:1.5;}
+  .trio .cell.mid{
+    border-color:rgba(95,230,255,.55);
+    background:linear-gradient(180deg,rgba(95,230,255,.10),rgba(155,140,255,.06));
+    box-shadow:0 0 26px -8px rgba(95,230,255,.5);
+  }
+  .trio .cell.mid .tt{color:var(--cyan);}
+  .trio .cell.mid .dd{color:#a9d8e8;}
+
+  /* ===== 表格 ===== */
+  .tbl{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px;}
+  .tbl th{
+    text-align:left;font-weight:500;font-size:12px;letter-spacing:.08em;color:var(--dim);
+    padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap;
+  }
+  .tbl td{
+    padding:12px;border-bottom:1px solid rgba(28,40,57,.55);vertical-align:top;color:#c9d6e5;
+  }
+  .tbl td:first-child{color:var(--text);white-space:nowrap;}
+  .tbl tr:last-child td{border-bottom:none;}
+  .tbl code{
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:12.5px;color:var(--cyan);background:rgba(95,230,255,.08);
+    padding:1px 6px;border-radius:4px;
+  }
+
+  /* ===== 卡片 ===== */
+  .note{
+    border:1px solid var(--line);border-radius:12px;padding:16px 18px;
+    background:rgba(13,19,31,.6);font-size:13.5px;color:var(--dim);margin-top:16px;
+  }
+  .note b{color:var(--text);font-weight:500;}
+  .note .hl{color:var(--cyan);}
+
+  .practice{
+    margin-top:18px;display:flex;gap:22px;flex-wrap:wrap;align-items:center;
+    border:1px dashed rgba(95,230,255,.28);border-radius:12px;padding:16px 18px;
+    background:rgba(95,230,255,.03);
+  }
+  .pcard{
+    position:relative;flex:none;width:364px;max-width:100%;aspect-ratio:364/120;
+    border-radius:8px;overflow:hidden;background:#070a11;
+  }
+  .pcard canvas{position:absolute;inset:0;width:100%;height:100%;display:block;}
+  .practice .ptxt{font-size:13px;color:var(--dim);max-width:34ch;}
+  .practice .ptxt b{color:var(--text);font-weight:500;}
+
+  .formula{
+    display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+    font-size:15px;color:var(--text);margin:18px 0 6px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  .frac{display:inline-flex;flex-direction:column;align-items:center;line-height:1.15;font-size:14px;}
+  .frac .up{padding:0 6px 2px;}
+  .frac .dn{border-top:1px solid #4a5b72;padding:2px 6px 0;}
+
+  footer{
+    margin-top:64px;padding-top:26px;border-top:1px solid var(--line);
+    font-size:15px;color:var(--dim);
+  }
+  footer b{
+    color:var(--text);font-weight:600;
+    background:linear-gradient(180deg,transparent 62%,rgba(95,230,255,.22) 62%);
+    padding:0 3px;
+  }
+
+  @media (max-width:640px){
+    body{padding:0 14px 60px;}
+    header{padding:38px 0 20px;}
+    .stage{aspect-ratio:2/1;}
+    .trio{gap:8px;}
+    .trio .cell{padding:12px 6px;}
+    .tbl{font-size:13px;}
+    .tbl th,.tbl td{padding:9px 8px;}
+    .tbl th,.tbl td:first-child{white-space:normal;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker">Binocular Disparity</div>
+    <h1>两眼之间那一小段错位，<br>就是全部深度信息</h1>
+    <p class="lede">
+      下面的画面由同一台虚拟摄影机从两个水平错开的位置各拍一次生成，是<b>真实视差图</b>，不是复制两遍。
+      用交叉法或平行法把它对起来，中间会浮出第三幅——那一幅才有纵深。
+    </p>
+  </header>
+
+  <!-- ===== 交互舞台 ===== -->
+  <section>
+    <h2><span class="num">01</span>实验台</h2>
+    <p class="h2sub">先试「交叉法」：盯着两张图中间，轻轻对眼，直到中间多出一幅。它一开始很糊，接着会突然「立」起来。</p>
+
+    <div class="stage"><canvas id="main"></canvas></div>
+
+    <div class="controls">
+      <div class="ctl">
+        <div class="lab"><span>观看方式</span></div>
+        <div class="seg">
+          <button id="btnCross" class="on">交叉法</button>
+          <button id="btnPara">平行法</button>
+        </div>
+      </div>
+
+      <div class="ctl">
+        <div class="lab"><span>视差强度（眼距倍数）</span><b id="vEye">1.5×</b></div>
+        <input type="range" id="rEye" min="0" max="4" step="0.05" value="1.5">
+      </div>
+
+      <div class="ctl">
+        <div class="lab"><span>两图间距</span><b id="vGap">36 px</b></div>
+        <input type="range" id="rGap" min="0" max="140" step="2" value="36">
+      </div>
+
+      <div class="ctl">
+        <div class="lab"><span>辅助</span></div>
+        <label class="chk"><input type="checkbox" id="cAnim" checked>缓慢旋转</label>
+        <label class="chk"><input type="checkbox" id="cMono">只显示单眼画面</label>
+      </div>
+    </div>
+
+    <div class="readout">
+      <span>近端视差 <b id="oNear">—</b></span>
+      <span>远端视差 <b id="oFar">—</b></span>
+      <span>视差跨度 <b id="oSpan">—</b></span>
+      <span>中心间距 <b id="oMM">—</b></span>
+      <span id="oVerdict">—</span>
+    </div>
+
+    <div class="note">
+      <b>两种方法怎么选：</b>两张图中心距 <span class="hl">≈65 mm</span> 时，两眼可以平行穿过，用平行法；
+      明显更宽时，只能让两眼往中间对，用交叉法（眼越酸说明对得越狠，可把间距调小）。
+      屏幕上量出来不放心的话，直接靠感觉试，哪种能对上就用哪种。
+    </div>
+  </section>
+
+  <!-- ===== 三幅画 ===== -->
+  <section>
+    <h2><span class="num">02</span>为什么是「三幅画」</h2>
+    <p class="h2sub">每只眼睛其实都同时看到了两张图，四路成像两两配对，只有一路是错位的。</p>
+
+    <div class="diagram">
+      <svg viewBox="0 0 760 300" role="img" aria-label="两眼与两张视差图的光路关系">
+        <defs>
+          <linearGradient id="glowRay" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#5fe6ff" stop-opacity=".25"/>
+            <stop offset="100%" stop-color="#5fe6ff" stop-opacity=".95"/>
+          </linearGradient>
+          <filter id="soft" x="-60%" y="-60%" width="220%" height="220%">
+            <feGaussianBlur stdDeviation="6"/>
+          </filter>
+        </defs>
+
+        <!-- 同侧配对的淡虚线 -->
+        <line x1="330" y1="66" x2="285" y2="175" stroke="#3d5470" stroke-width="1.2" stroke-dasharray="3 5"/>
+        <line x1="430" y1="66" x2="475" y2="175" stroke="#3d5470" stroke-width="1.2" stroke-dasharray="3 5"/>
+
+        <!-- 交叉配对的实线 -->
+        <line x1="330" y1="66" x2="475" y2="175" stroke="url(#glowRay)" stroke-width="1.6"/>
+        <line x1="430" y1="66" x2="285" y2="175" stroke="url(#glowRay)" stroke-width="1.6"/>
+
+        <!-- 会聚点 -->
+        <circle cx="380" cy="97" r="13" fill="#5fe6ff" opacity=".2" filter="url(#soft)"/>
+        <circle cx="380" cy="97" r="4.5" fill="#5fe6ff"/>
+        <text class="dlabel" x="396" y="112">会聚发生在这里</text>
+
+        <!-- 眼睛 -->
+        <circle cx="330" cy="56" r="10" fill="#0d131f" stroke="#8fb4d8" stroke-width="1.6"/>
+        <circle cx="330" cy="56" r="3.6" fill="#8fb4d8"/>
+        <circle cx="430" cy="56" r="10" fill="#0d131f" stroke="#8fb4d8" stroke-width="1.6"/>
+        <circle cx="430" cy="56" r="3.6" fill="#8fb4d8"/>
+        <text class="dlabel strong" x="330" y="38" text-anchor="middle">左眼</text>
+        <text class="dlabel strong" x="430" y="38" text-anchor="middle">右眼</text>
+        <text class="dlabel" x="380" y="16" text-anchor="middle">瞳距 ≈ 65 mm</text>
+
+        <!-- 屏幕上的两张图 -->
+        <rect x="210" y="120" width="150" height="110" rx="9" fill="#0a1018" stroke="#2a3d54" stroke-width="1.2"/>
+        <rect x="400" y="120" width="150" height="110" rx="9" fill="#0a1018" stroke="#2a3d54" stroke-width="1.2"/>
+        <text class="dlabel strong" x="285" y="252" text-anchor="middle">左图</text>
+        <text class="dlabel strong" x="475" y="252" text-anchor="middle">右图</text>
+
+        <!-- 图中心小十字 -->
+        <g stroke="#2f6a86" stroke-width="1">
+          <line x1="278" y1="175" x2="292" y2="175"/><line x1="285" y1="168" x2="285" y2="182"/>
+          <line x1="468" y1="175" x2="482" y2="175"/><line x1="475" y1="168" x2="475" y2="182"/>
+        </g>
+
+        <text class="dlabel" x="20" y="150">虚线 = 同侧配对</text>
+        <text class="dlabel" x="20" y="172">实线 = 交叉配对</text>
+      </svg>
+
+      <div class="trio">
+        <div class="cell">
+          <div class="tt">左侧 · 平面重影</div>
+          <div class="dd">左眼看左图 + 右眼看左图<br>零视差 → 只是一张图</div>
+        </div>
+        <div class="cell mid">
+          <div class="tt">中间 · 立体像</div>
+          <div class="dd">左眼看右图 + 右眼看左图<br>交叉视差 → 唯一有纵深的一幅</div>
+        </div>
+        <div class="cell">
+          <div class="tt">右侧 · 平面重影</div>
+          <div class="dd">左眼看右图 + 右眼看右图<br>零视差 → 只是另一张图</div>
+        </div>
+      </div>
+    </div>
+
+    <table class="tbl" style="margin-top:26px">
+      <tr><th>配对</th><th>视差</th><th>大脑怎么处理</th><th>你看到的</th></tr>
+      <tr><td>同侧 ×2</td><td>≈ 0</td><td>认作同一平面上的同一物体</td><td>两侧各一幅平的</td></tr>
+      <tr><td>交叉</td><td>小且一致</td><td>落进融合区，换算成距离</td><td>正中的立体像</td></tr>
+      <tr><td>另一种交叉</td><td>过大</td><td>超出融合区，被判为无关信号压制掉</td><td>看不见，所以你只数到三幅</td></tr>
+    </table>
+  </section>
+
+  <!-- ===== 视差怎么变成深度 ===== -->
+  <section>
+    <h2><span class="num">03</span>视差是怎么被读成深度的</h2>
+    <p class="h2sub">大脑不比内容，只比位置差；差的方向决定前后，差的大小决定远近。</p>
+
+    <table class="tbl">
+      <tr><th>物点相对注视点</th><th>两眼像的位置</th><th>视差类型</th><th>感知</th></tr>
+      <tr><td>更近</td><td>左眼像偏右、右眼像偏左</td><td>交叉视差</td><td>浮出屏幕</td></tr>
+      <tr><td>同一平面</td><td>两像重合</td><td>零视差</td><td>正好在屏幕上</td></tr>
+      <tr><td>更远</td><td>左眼像偏左、右眼像偏右</td><td>非交叉视差</td><td>沉进屏幕里</td></tr>
+    </table>
+
+    <p class="h2sub" style="margin-top:22px;margin-bottom:0">
+      关键量是这幅图里每个像素的横向错位，它随深度反比衰减：
+    </p>
+    <div class="formula">
+      <span>Δ =</span>
+      <span class="frac"><span class="up">f · d</span><span class="dn">Z</span></span>
+      <span style="color:var(--dim);font-size:13px">
+        Δ 视差（像素）· f 焦距 · d 眼距 · Z 物点到眼睛的距离
+      </span>
+    </div>
+
+    <div class="note">
+      <b>为什么只有水平方向有用：</b>两眼是水平排列的，垂直错位找不到对应的深度解，
+      视皮层只会把它当成两张不相关的图。3D 电影看久了头晕，垂直视差和会聚—调焦冲突是两大主因。
+      <br><br>
+      <b>一个漂亮的证据：</b>1960 年 Julesz 的随机点立体图，单眼看每张都是纯噪声、毫无形状线索，
+      但两眼一对就浮出一个立体形状。这说明深度完全来自视差本身，跟透视、明暗、遮挡都无关。
+    </div>
+  </section>
+
+  <!-- ===== 失败模式 ===== -->
+  <section>
+    <h2><span class="num">04</span>对不上时，先看是哪一种</h2>
+    <p class="h2sub">融合失败不是"没天赋"，四种情况各有各的对策。</p>
+
+    <table class="tbl">
+      <tr><th>现象</th><th>原因</th><th>怎么办</th></tr>
+      <tr><td>只有两幅，中间没有</td><td>会聚没对上，或一只眼在压制另一只</td><td>先把间距调小，从"能对上"的位置开始</td></tr>
+      <tr><td>四幅，边缘发虚</td><td>同上，只是两侧重影分得更开</td><td>接受两侧重影，它本来就应该在</td></tr>
+      <tr><td>中间那幅是平的</td><td>两张图不是真视差图，或左右放反了</td><td>点「平行法 / 交叉法」换个配对试试</td></tr>
+      <tr><td>重影、眼酸</td><td>视差超出融合区（帕纳姆区）</td><td>把「视差强度」往回拉，或退远一点看</td></tr>
+      <tr><td>画面来回闪、跳</td><td>双眼竞争，不是融合</td><td>内容差异太大，减小视差让它先融上</td></tr>
+    </table>
+
+    <div class="note">
+      <b>帕纳姆融合区</b>：两眼能融成一个像的视差范围，水平方向约几分到十几分视角。
+      这个页面把「视差强度」拖到 3× 以上，你会明显感觉到中间那幅开始裂开成两幅——那就是出界了。
+    </div>
+  </section>
+
+  <!-- ===== 工程实现 ===== -->
+  <section>
+    <h2><span class="num">05</span>这套原理被用在哪</h2>
+    <p class="h2sub">所有立体显示，本质都是同一件事：把两张图分别送到两只眼。</p>
+
+    <table class="tbl">
+      <tr><th>技术</th><th>怎么"分送"</th><th>代价</th></tr>
+      <tr><td>偏振 3D 电影</td><td>双机拍摄，偏振方向正交，眼镜做筛选</td><td>亮度损失过半</td></tr>
+      <tr><td>快门式 3D</td><td>屏幕交替刷左右帧，眼镜同步遮挡</td><td>串扰、闪烁</td></tr>
+      <tr><td>红蓝眼镜</td><td>红青分色，靠颜色通道分离</td><td>色彩失真</td></tr>
+      <tr><td>VR 头显</td><td>两块屏各自成像，透镜把像推到远处</td><td>会聚—调焦冲突</td></tr>
+      <tr><td>裸眼 3D</td><td>视差屏障 / 柱透镜把像素列导向不同方向</td><td>分辨率与视角受限</td></tr>
+      <tr><td>手动融合</td><td>不借设备，靠眼球会聚自己错位对齐</td><td>要点技巧，久了会酸</td></tr>
+    </table>
+  </section>
+
+  <!-- ===== 平行法练习卡 ===== -->
+  <section>
+    <h2><span class="num">06</span>平行法练习卡</h2>
+    <p class="h2sub">下面这对是按 65 mm 间距摆的，适合"看远"式平行法。两幅都小，别凑太近。</p>
+
+    <div class="practice">
+      <div class="pcard"><canvas id="card"></canvas></div>
+      <div class="ptxt">
+        <b>做法：</b>把视线放到屏幕后面去，别去"看"图，让两眼的光轴平行穿过去。
+        一旦对上，中间会多出一幅，两侧的两幅会往两边滑开。
+        <br><br>
+        屏幕像素密度和 96 dpi 有偏差，对不上就把窗口缩放到能对上的大小。
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    一句话记法：<b>同侧配对成平面，交叉配对成立体，中间那幅是"错位对齐"的产物。</b>
+  </footer>
+
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- 场景：一个旋转的线框立方体 + 缠绕它的粒子螺旋 ---------- */
+  var BOX = { z: 112, h: 24, yaw: 0.55, pitch: 0.34, col: [126, 238, 255] };
+
+  var VERT = [], EDGE = [];
+  (function () {
+    var i, j, d;
+    for (i = 0; i < 8; i++) {
+      VERT.push([(i & 1) ? 1 : -1, (i & 2) ? 1 : -1, (i & 4) ? 1 : -1]);
+    }
+    for (i = 0; i < 8; i++) {
+      for (j = i + 1; j < 8; j++) {
+        d = i ^ j;
+        if ((d & (d - 1)) === 0) EDGE.push([i, j]);
+      }
+    }
+  })();
+
+  var DOTS = [];
+  (function () {
+    var n = 54, i, u, z, a, r;
+    for (i = 0; i < n; i++) {
+      u = i / n;
+      z = 76 + u * 100;
+      a = u * Math.PI * 5.2;
+      r = 38 + 7 * Math.sin(u * 9);
+      DOTS.push([Math.cos(a) * r, Math.sin(a) * r * 0.80, z]);
+      DOTS.push([Math.cos(a + 2.1) * (r + 6), Math.sin(a + 2.1) * (r + 6) * 0.80, z + 4]);
+    }
+  })();
+
+  var GRID = [];
+  (function () {
+    var x, z;
+    for (x = -70; x <= 70; x += 20) GRID.push([[x, -62, 70], [x, -62, 190]]);
+    for (z = 70; z <= 190; z += 20) GRID.push([[-70, -62, z], [70, -62, z]]);
+  })();
+
+  var Z_NEAR = 70, Z_FAR = 190;
+
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function nearK(z) { return clamp(1 - (z - Z_NEAR) / 130, 0, 1); }
+
+  /* ---------- 单视角 ---------- */
+  function drawView(ctx, x0, w, H, cx, cy, f, eyeX, t) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, 0, w, H);
+    ctx.clip();
+
+    function P(x, y, z) {
+      var zz = z > 1 ? z : 1;
+      return [cx + f * (x - eyeX) / zz, cy - f * y / zz, zz];
+    }
+
+    var i, k, pa, pb, zz, kk, al;
+
+    /* 地面参考 */
+    ctx.lineWidth = 1;
+    for (i = 0; i < GRID.length; i++) {
+      pa = P(GRID[i][0][0], GRID[i][0][1], GRID[i][0][2]);
+      pb = P(GRID[i][1][0], GRID[i][1][1], GRID[i][1][2]);
+      zz = (pa[2] + pb[2]) * 0.5;
+      al = 0.035 + 0.10 * nearK(zz);
+      ctx.strokeStyle = 'rgba(86,150,214,' + al.toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.moveTo(pa[0], pa[1]);
+      ctx.lineTo(pb[0], pb[1]);
+      ctx.stroke();
+    }
+
+    /* 粒子螺旋：立方体背后的先画 */
+    function drawDot(p3, rad, tint) {
+      var q = P(p3[0], p3[1], p3[2]);
+      var k2 = nearK(q[2]);
+      var a2 = 0.16 + 0.74 * k2;
+      var b2 = Math.max(1.1, 3.0 * (112 / q[2]));
+      ctx.fillStyle = 'rgba(' + tint[0] + ',' + tint[1] + ',' + tint[2] + ',' + (a2 * 0.11).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(q[0], q[1], b2 * 3.2, 0, 6.2832);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(' + tint[0] + ',' + tint[1] + ',' + tint[2] + ',' + a2.toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(q[0], q[1], b2, 0, 6.2832);
+      ctx.fill();
+    }
+
+    var behind = [], front = [];
+    for (i = 0; i < DOTS.length; i++) {
+      if (DOTS[i][2] >= BOX.z) behind.push(DOTS[i]); else front.push(DOTS[i]);
+    }
+    for (i = 0; i < behind.length; i++) drawDot(behind[i], 0, [116, 214, 255]);
+
+    /* 立方体 */
+    var ay = t * BOX.yaw, ax = t * BOX.pitch;
+    var cy1 = Math.cos(ay), sy1 = Math.sin(ay);
+    var cx1 = Math.cos(ax), sx1 = Math.sin(ax);
+    var pts = [];
+    for (k = 0; k < 8; k++) {
+      var vx = VERT[k][0] * BOX.h, vy = VERT[k][1] * BOX.h, vz = VERT[k][2] * BOX.h;
+      var rx = vx * cy1 + vz * sy1;
+      var rz = -vx * sy1 + vz * cy1;
+      var ry = vy * cx1 - rz * sx1;
+      rz = vy * sx1 + rz * cx1;
+      pts.push(P(rx, ry, rz + BOX.z));
+    }
+    for (k = 0; k < EDGE.length; k++) {
+      pa = pts[EDGE[k][0]];
+      pb = pts[EDGE[k][1]];
+      zz = (pa[2] + pb[2]) * 0.5;
+      kk = nearK(zz);
+      ctx.strokeStyle = 'rgba(' + BOX.col[0] + ',' + BOX.col[1] + ',' + BOX.col[2] + ',' + (0.45 + 0.5 * kk).toFixed(3) + ')';
+      ctx.lineWidth = 1.1 + 1.4 * kk;
+      ctx.beginPath();
+      ctx.moveTo(pa[0], pa[1]);
+      ctx.lineTo(pb[0], pb[1]);
+      ctx.stroke();
+    }
+    for (k = 0; k < 8; k++) {
+      pa = pts[k];
+      var aa = 0.35 + 0.6 * nearK(pa[2]);
+      ctx.fillStyle = 'rgba(190,244,255,' + (aa * 0.12).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(pa[0], pa[1], 7, 0, 6.2832);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(226,250,255,' + aa.toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(pa[0], pa[1], 2.1, 0, 6.2832);
+      ctx.fill();
+    }
+
+    /* 立方体前面的粒子 */
+    for (i = 0; i < front.length; i++) drawDot(front[i], 0, [158, 224, 255]);
+
+    ctx.restore();
+  }
+
+  /* ---------- 整幅 ---------- */
+  function paint(cv, o) {
+    if (!cv) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var W = cv.clientWidth || 1;
+    var H = cv.clientHeight || 1;
+    if (!W || !H) return;
+
+    var bw = Math.round(W * dpr), bh = Math.round(H * dpr);
+    if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+
+    var ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    var bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#070a11');
+    bg.addColorStop(0.55, '#0a0f1b');
+    bg.addColorStop(1, '#05070c');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    var gap = Math.min(o.gap, W * 0.36);
+    var panelW = (W - gap) / 2;
+    var f = panelW * (o.fMul || 0.50);
+    var e = 3.25 * o.eyeMul;
+    var t = o.t || 0;
+    var fs = Math.max(8, Math.min(11, panelW * 0.026));
+
+    if (o.mono) {
+      drawView(ctx, 0, W, H, W / 2, H / 2, f, 0, t);
+      ctx.fillStyle = 'rgba(255,203,107,.85)';
+      ctx.font = '500 ' + fs + 'px "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('单眼视图 · 只有平面线索，立不起来', W / 2, H - 16);
+      return;
+    }
+
+    var p1 = (o.mode === 'parallel') ? -e : e;
+    var p2 = (o.mode === 'parallel') ? e : -e;
+
+    drawView(ctx, 0, panelW, H, panelW / 2, H / 2, f, p1, t);
+    drawView(ctx, panelW + gap, panelW, H, panelW + gap + panelW / 2, H / 2, f, p2, t);
+
+    ctx.fillStyle = 'rgba(28,40,57,.9)';
+    ctx.fillRect(panelW + gap / 2 - 0.5, 0, 1, H);
+
+    ctx.strokeStyle = 'rgba(60,90,125,.40)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(0.5, 0.5, panelW - 1, H - 1);
+    ctx.strokeRect(panelW + gap + 0.5, 0.5, panelW - 1, H - 1);
+
+    ctx.fillStyle = 'rgba(135,151,173,.85)';
+    ctx.font = '500 ' + fs + 'px "Noto Sans SC", sans-serif';
+    ctx.textAlign = 'left';
+    var tagA = (o.mode === 'parallel') ? '左眼视图' : '右眼视图';
+    var tagB = (o.mode === 'parallel') ? '右眼视图' : '左眼视图';
+    ctx.fillText(tagA, 10, H - 12);
+    ctx.fillText(tagB, panelW + gap + 10, H - 12);
+  }
+
+  /* ---------- 状态 ---------- */
+  var state = { mode: 'cross', eyeMul: 1.5, gap: 36, anim: true, mono: false, t: 0 };
+
+  var mainCv = document.getElementById('main');
+  var cardCv = document.getElementById('card');
+
+  var vEye = document.getElementById('vEye');
+  var vGap = document.getElementById('vGap');
+  var oNear = document.getElementById('oNear');
+  var oFar = document.getElementById('oFar');
+  var oSpan = document.getElementById('oSpan');
+  var oMM = document.getElementById('oMM');
+  var oVerdict = document.getElementById('oVerdict');
+
+  function cardOpts() {
+    return {
+      mode: 'parallel',
+      eyeMul: state.eyeMul * 0.62,
+      gap: 128,
+      fMul: 0.80,
+      mono: false,
+      t: state.t
+    };
+  }
+
+  function readout() {
+    var W = mainCv.clientWidth || 1;
+    var gap = Math.min(state.gap, W * 0.36);
+    var panelW = (W - gap) / 2;
+    var f = panelW * 0.50;
+    var e = 3.25 * state.eyeMul;
+
+    var dNear = 2 * f * e / Z_NEAR;
+    var dFar = 2 * f * e / Z_FAR;
+    var span = dNear - dFar;
+    var ratio = panelW > 0 ? span / panelW * 100 : 0;
+
+    oNear.textContent = dNear.toFixed(1) + ' px';
+    oFar.textContent = dFar.toFixed(1) + ' px';
+    oSpan.textContent = span.toFixed(1) + ' px（' + ratio.toFixed(1) + '% 画幅）';
+
+    var mm = (panelW + gap) / 3.7795;
+    oMM.textContent = '≈ ' + mm.toFixed(0) + ' mm';
+
+    if (state.eyeMul < 0.05) {
+      oVerdict.textContent = '视差归零 → 退化成平面';
+      oVerdict.className = 'warn';
+    } else if (ratio > 7.5) {
+      oVerdict.textContent = '跨度偏大，容易失融合';
+      oVerdict.className = 'warn';
+    } else if (ratio > 4.5) {
+      oVerdict.textContent = '立体感强，但对久了会酸';
+      oVerdict.className = 'warn';
+    } else {
+      oVerdict.textContent = '融合区间舒适';
+      oVerdict.className = 'ok';
+    }
+  }
+
+  function renderAll() {
+    paint(mainCv, {
+      mode: state.mode, eyeMul: state.eyeMul, gap: state.gap,
+      mono: state.mono, t: state.t
+    });
+    paint(cardCv, cardOpts());
+    readout();
+  }
+
+  document.getElementById('btnCross').addEventListener('click', function () {
+    state.mode = 'cross';
+    this.classList.add('on');
+    document.getElementById('btnPara').classList.remove('on');
+    renderAll();
+  });
+
+  document.getElementById('btnPara').addEventListener('click', function () {
+    state.mode = 'parallel';
+    this.classList.add('on');
+    document.getElementById('btnCross').classList.remove('on');
+    renderAll();
+  });
+
+  document.getElementById('rEye').addEventListener('input', function () {
+    state.eyeMul = parseFloat(this.value);
+    vEye.textContent = state.eyeMul.toFixed(2).replace(/\.?0+$/, '') + '×';
+    renderAll();
+  });
+
+  document.getElementById('rGap').addEventListener('input', function () {
+    state.gap = parseInt(this.value, 10);
+    vGap.textContent = state.gap + ' px';
+    renderAll();
+  });
+
+  document.getElementById('cAnim').addEventListener('change', function () {
+    state.anim = this.checked;
+    if (this.checked) startAnim();
+  });
+
+  document.getElementById('cMono').addEventListener('change', function () {
+    state.mono = this.checked;
+    renderAll();
+  });
+
+  var last = 0, running = false;
+
+  function loop(ts) {
+    if (!state.anim) { running = false; return; }
+    if (ts === undefined) ts = performance.now();
+    var dt = last ? Math.min((ts - last) / 1000, 0.05) : 0.016;
+    last = ts;
+    state.t += dt;
+    paint(mainCv, {
+      mode: state.mode, eyeMul: state.eyeMul, gap: state.gap,
+      mono: state.mono, t: state.t
+    });
+    paint(cardCv, cardOpts());
+    requestAnimationFrame(loop);
+  }
+
+  function startAnim() {
+    if (running) return;
+    running = true;
+    last = 0;
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener('resize', function () { renderAll(); });
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(function () { renderAll(); });
+  }
+  setTimeout(renderAll, 60);
+  setTimeout(function () { if (state.anim) startAnim(); }, 120);
+
+})();
+
+</script>
+</body>
+</html>
