@@ -61,7 +61,7 @@
 
   /* ===== 舞台 ===== */
   .stage{
-    position:relative;width:100%;aspect-ratio:2.1/1;
+    position:relative;width:100%;aspect-ratio:2.3/1;
     border:1px solid var(--line);border-radius:14px;overflow:hidden;
     background:#070a11;
     box-shadow:0 24px 60px -30px rgba(0,0,0,.9), inset 0 0 0 1px rgba(255,255,255,.02);
@@ -214,6 +214,23 @@
     .tbl th,.tbl td{padding:9px 8px;}
     .tbl th,.tbl td:first-child{white-space:normal;}
   }
+
+  /* ===== 图案与效果选择 ===== */
+  .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+  .chip{
+    padding:5px 11px;font-size:12.5px;font-family:inherit;cursor:pointer;line-height:1.6;
+    background:#0e1622;border:1px solid var(--line);border-radius:8px;color:var(--dim);
+    transition:.16s;
+  }
+  .chip:hover{border-color:#2a4058;color:#b9c8db;}
+  .chip.on{background:rgba(95,230,255,.13);border-color:rgba(95,230,255,.5);color:var(--cyan);}
+  .sw{
+    width:28px;height:28px;border-radius:50%;border:2px solid transparent;
+    cursor:pointer;padding:0;opacity:.5;transition:.16s;
+  }
+  .sw:hover{opacity:.85;}
+  .sw.on{border-color:#fff;opacity:1;box-shadow:0 0 12px rgba(255,255,255,.22);}
+  .controls.wide{grid-template-columns:1fr;}
 </style>
 </head>
 <body>
@@ -231,9 +248,16 @@
   <!-- ===== 交互舞台 ===== -->
   <section>
     <h2><span class="num">01</span>实验台</h2>
-    <p class="h2sub">先试「交叉法」：盯着两张图中间，轻轻对眼，直到中间多出一幅。它一开始很糊，接着会突然「立」起来。</p>
+    <p class="h2sub">七种图案、四套配色可换。先试「交叉法」：盯着两张图中间，轻轻对眼，直到中间多出一幅。它一开始很糊，接着会突然「立」起来。</p>
 
     <div class="stage"><canvas id="main"></canvas></div>
+
+    <div class="controls wide">
+      <div class="ctl">
+        <div class="lab"><span>图案</span><b id="vScene">立方体</b></div>
+        <div class="chips" id="sceneChips"></div>
+      </div>
+    </div>
 
     <div class="controls">
       <div class="ctl">
@@ -255,9 +279,26 @@
       </div>
 
       <div class="ctl">
-        <div class="lab"><span>辅助</span></div>
-        <label class="chk"><input type="checkbox" id="cAnim" checked>缓慢旋转</label>
-        <label class="chk"><input type="checkbox" id="cMono">只显示单眼画面</label>
+        <div class="lab"><span>配色</span></div>
+        <div class="chips" id="palChips"></div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="ctl">
+        <div class="lab"><span>效果</span></div>
+        <div class="chips">
+          <button class="chip on" id="fxGlow">辉光</button>
+          <button class="chip on" id="fxFloor">地平线</button>
+          <button class="chip" id="fxTrail">拖尾</button>
+          <button class="chip" id="fxMono">单眼视图</button>
+          <button class="chip on" id="fxAnim">自动旋转</button>
+        </div>
+      </div>
+
+      <div class="ctl">
+        <div class="lab"><span>旋转速度</span><b id="vSpd">1.0×</b></div>
+        <input type="range" id="rSpd" min="0" max="2.5" step="0.1" value="1">
       </div>
     </div>
 
@@ -449,50 +490,200 @@
 (function () {
   'use strict';
 
-  /* ---------- 场景：一个旋转的线框立方体 + 缠绕它的粒子螺旋 ---------- */
-  var BOX = { z: 112, h: 24, yaw: 0.55, pitch: 0.34, col: [126, 238, 255] };
+  /* ================= 调色板 ================= */
+  var PALS = {
+    cyan:  { name: '冷青', near: [126, 240, 255], far: [152, 120, 255], dot: [208, 244, 255], sw: 'linear-gradient(135deg,#5fe6ff,#9b8cff)' },
+    ice:   { name: '冰白', near: [234, 245, 255], far: [104, 148, 220], dot: [242, 249, 255], sw: 'linear-gradient(135deg,#ffffff,#6f9bd8)' },
+    amber: { name: '琥珀', near: [255, 208, 124], far: [255, 106, 148], dot: [255, 234, 194], sw: 'linear-gradient(135deg,#ffcb6b,#ff6e96)' },
+    moss:  { name: '苔绿', near: [150, 255, 190], far: [ 72, 170, 255], dot: [202, 255, 228], sw: 'linear-gradient(135deg,#7dffb8,#4aa8ff)' }
+  };
 
-  var VERT = [], EDGE = [];
-  (function () {
-    var i, j, d;
-    for (i = 0; i < 8; i++) {
-      VERT.push([(i & 1) ? 1 : -1, (i & 2) ? 1 : -1, (i & 4) ? 1 : -1]);
-    }
-    for (i = 0; i < 8; i++) {
-      for (j = i + 1; j < 8; j++) {
-        d = i ^ j;
-        if ((d & (d - 1)) === 0) EDGE.push([i, j]);
-      }
-    }
-  })();
-
-  var DOTS = [];
-  (function () {
-    var n = 54, i, u, z, a, r;
-    for (i = 0; i < n; i++) {
-      u = i / n;
-      z = 76 + u * 100;
-      a = u * Math.PI * 5.2;
-      r = 38 + 7 * Math.sin(u * 9);
-      DOTS.push([Math.cos(a) * r, Math.sin(a) * r * 0.80, z]);
-      DOTS.push([Math.cos(a + 2.1) * (r + 6), Math.sin(a + 2.1) * (r + 6) * 0.80, z + 4]);
-    }
-  })();
-
-  var GRID = [];
-  (function () {
-    var x, z;
-    for (x = -70; x <= 70; x += 20) GRID.push([[x, -62, 70], [x, -62, 190]]);
-    for (z = 70; z <= 190; z += 20) GRID.push([[-70, -62, z], [70, -62, z]]);
-  })();
+  var SCENE_LIST = [
+    ['box',    '立方体'],
+    ['array',  '立方阵列'],
+    ['tunnel', '扭转隧道'],
+    ['helix',  '双螺旋'],
+    ['globe',  '球面点云'],
+    ['wave',   '波纹网格'],
+    ['text',   '立体文字']
+  ];
 
   var Z_NEAR = 70, Z_FAR = 190;
 
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function nearK(z) { return clamp(1 - (z - Z_NEAR) / 130, 0, 1); }
+  function lerp(a, b, u) { return a + (b - a) * u; }
+  function mixCol(far, near, k) {
+    return [lerp(far[0], near[0], k), lerp(far[1], near[1], k), lerp(far[2], near[2], k)];
+  }
+  function rgba(c, a) {
+    return 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + a.toFixed(3) + ')';
+  }
+  function rotY(p, a) {
+    var c = Math.cos(a), s = Math.sin(a);
+    return [p[0] * c + p[2] * s, p[1], -p[0] * s + p[2] * c];
+  }
+  function rotX(p, a) {
+    var c = Math.cos(a), s = Math.sin(a);
+    return [p[0], p[1] * c - p[2] * s, p[1] * s + p[2] * c];
+  }
+  var CUBE_V = [[-1,-1,-1],[1,-1,-1],[-1,1,-1],[1,1,-1],[-1,-1,1],[1,-1,1],[-1,1,1],[1,1,1]];
 
-  /* ---------- 单视角 ---------- */
-  function drawView(ctx, x0, w, H, cx, cy, f, eyeX, t) {
+  function cubeEdges(V, out) {
+    var i, j, d;
+    for (i = 0; i < 8; i++) {
+      for (j = i + 1; j < 8; j++) {
+        d = i ^ j;
+        if ((d & (d - 1)) === 0) out.push([V[i], V[j]]);
+      }
+    }
+  }
+
+  /* ================= 图案构建 ================= */
+  var BUILD = {};
+
+  /* 旋转线框立方体 + 粒子光晕 */
+  BUILD.box = function (t) {
+    var segs = [], pts = [], V = [], i, u, z, a, r;
+    var h = 24, Z = 112;
+    for (i = 0; i < 8; i++) {
+      var p = rotY([CUBE_V[i][0] * h, CUBE_V[i][1] * h, CUBE_V[i][2] * h], t * 0.55);
+      p = rotX(p, t * 0.34);
+      V.push([p[0], p[1], p[2] + Z]);
+    }
+    cubeEdges(V, segs);
+    for (i = 0; i < 54; i++) {
+      u = i / 54;
+      z = 76 + u * 100;
+      a = u * Math.PI * 5.2;
+      r = 38 + 7 * Math.sin(u * 9);
+      pts.push([Math.cos(a) * r, Math.sin(a) * r * 0.8, z, 1]);
+      pts.push([Math.cos(a + 2.1) * (r + 6), Math.sin(a + 2.1) * (r + 6) * 0.8, z + 4, 1]);
+    }
+    return { segs: segs, pts: pts, texts: [] };
+  };
+
+  /* 3×3×3 立方阵列 */
+  BUILD.array = function (t) {
+    var segs = [], ix, iy, iz, i, j, d, V, p;
+    var h = 8;
+    for (ix = -1; ix <= 1; ix++) {
+      for (iy = -1; iy <= 1; iy++) {
+        for (iz = -1; iz <= 1; iz++) {
+          V = [];
+          for (i = 0; i < 8; i++) {
+            p = rotY([CUBE_V[i][0] * h, CUBE_V[i][1] * h, CUBE_V[i][2] * h], t * 0.4 + ix * 0.25);
+            p = rotX(p, t * 0.22 + iy * 0.18);
+            V.push([p[0] + ix * 44, p[1] + iy * 38, p[2] + iz * 38 + 120]);
+          }
+          cubeEdges(V, segs);
+        }
+      }
+    }
+    return { segs: segs, pts: [], texts: [] };
+  };
+
+  /* 层叠方框：每一环绕着自己的深度来回滑动，单眼看是一叠套框 */
+  BUILD.tunnel = function (t) {
+    var segs = [], pts = [], i, k, z, sz, ang, ca, sa, arr;
+    var corner = [[1, 1], [1, -1], [-1, -1], [-1, 1]];
+    for (i = 0; i < 8; i++) {
+      z = 130 + 46 * Math.sin(t * 0.55 + i * 0.85);
+      sz = 6 + (z - 84) * 0.72;
+      ang = i * 0.05;
+      ca = Math.cos(ang); sa = Math.sin(ang);
+      arr = [];
+      for (k = 0; k < 4; k++) {
+        var ux = corner[k][0] * sz, uy = corner[k][1] * sz;
+        arr.push([ux * ca - uy * sa, ux * sa + uy * ca, z]);
+      }
+      segs.push([arr[0], arr[1]]);
+      segs.push([arr[1], arr[2]]);
+      segs.push([arr[2], arr[3]]);
+      segs.push([arr[3], arr[0]]);
+      for (k = 0; k < 4; k++) pts.push([arr[k][0], arr[k][1], arr[k][2], 0.95]);
+    }
+    return { segs: segs, pts: pts, texts: [] };
+  };
+
+  /* 双螺旋：轴竖起来，才不会看成一张扁平的风车 */
+  BUILD.helix = function (t) {
+    var pts = [], segs = [], i, u, y, a, r = 34, n = 72;
+    for (i = 0; i < n; i++) {
+      u = i / n;
+      y = -54 + u * 108;
+      a = u * Math.PI * 6 + t * 0.7;
+      pts.push([Math.cos(a) * r, y, Math.sin(a) * r + 118, 1.05]);
+      pts.push([Math.cos(a + Math.PI) * r, y, Math.sin(a + Math.PI) * r + 118, 1.05]);
+      if (i % 4 === 0) {
+        segs.push([
+          [Math.cos(a) * r, y, Math.sin(a) * r + 118],
+          [Math.cos(a + Math.PI) * r, y, Math.sin(a + Math.PI) * r + 118]
+        ]);
+      }
+    }
+    return { segs: segs, pts: pts, texts: [] };
+  };
+
+  /* 球面点云 */
+  BUILD.globe = function (t) {
+    var pts = [], i, N = 260, R = 46, y, rr, th, p;
+    for (i = 0; i < N; i++) {
+      y = 1 - (i / (N - 1)) * 2;
+      rr = Math.sqrt(Math.max(0, 1 - y * y));
+      th = i * 2.399963 + t * 0.15;
+      p = rotY([Math.cos(th) * rr * R, y * R, Math.sin(th) * rr * R], t * 0.35);
+      pts.push([p[0], p[1], p[2] + 118, 1]);
+    }
+    return { segs: [], pts: pts, texts: [] };
+  };
+
+  /* 波纹幕布：竖直面对镜头，鼓起的地方就是朝你凸出来的地方 */
+  BUILD.wave = function (t) {
+    var pts = [], segs = [], N = 13, i, j, g = [], x, y, z;
+    for (i = 0; i < N; i++) {
+      g[i] = [];
+      for (j = 0; j < N; j++) {
+        x = (i / (N - 1) - 0.5) * 122;
+        y = (j / (N - 1) - 0.5) * 112;
+        z = 122 + 26 * Math.sin(x * 0.062 + t * 1.2) + 20 * Math.sin(y * 0.055 - t * 0.9);
+        g[i][j] = [x, y, z];
+      }
+    }
+    for (i = 0; i < N; i++) {
+      for (j = 0; j < N; j++) {
+        pts.push([g[i][j][0], g[i][j][1], g[i][j][2], 0.8]);
+        if (i < N - 1) segs.push([g[i][j], g[i + 1][j]]);
+        if (j < N - 1) segs.push([g[i][j], g[i][j + 1]]);
+      }
+    }
+    return { segs: segs, pts: pts, texts: [] };
+  };
+
+  /* 三个深度的文字牌 */
+  BUILD.text = function (t) {
+    var sway = Math.sin(t * 0.5) * 2;
+    return {
+      segs: [],
+      pts: [],
+      texts: [
+        { x: 0, y: 22, z: 88, s: 30, w: 700, str: '立 体' },
+        { x: sway, y: -18, z: 126, s: 17, w: 500, str: 'BINOCULAR' },
+        { x: -sway, y: -46, z: 168, s: 12, w: 400, str: '视差 → 深度' }
+      ]
+    };
+  };
+
+  function buildScene(kind, t) {
+    var g = (BUILD[kind] || BUILD.box)(t);
+    g.segs.sort(function (a, b) {
+      return (b[0][2] + b[1][2]) - (a[0][2] + a[1][2]);
+    });
+    return g;
+  }
+
+  /* ================= 单视角绘制 ================= */
+  function drawView(ctx, x0, w, H, cx, cy, f, eyeX, geo, pal, opt) {
     ctx.save();
     ctx.beginPath();
     ctx.rect(x0, 0, w, H);
@@ -503,89 +694,73 @@
       return [cx + f * (x - eyeX) / zz, cy - f * y / zz, zz];
     }
 
-    var i, k, pa, pb, zz, kk, al;
+    var i, k, pa, pb, zz, kk, c, a;
 
-    /* 地面参考 */
-    ctx.lineWidth = 1;
-    for (i = 0; i < GRID.length; i++) {
-      pa = P(GRID[i][0][0], GRID[i][0][1], GRID[i][0][2]);
-      pb = P(GRID[i][1][0], GRID[i][1][1], GRID[i][1][2]);
-      zz = (pa[2] + pb[2]) * 0.5;
-      al = 0.035 + 0.10 * nearK(zz);
-      ctx.strokeStyle = 'rgba(86,150,214,' + al.toFixed(3) + ')';
-      ctx.beginPath();
-      ctx.moveTo(pa[0], pa[1]);
-      ctx.lineTo(pb[0], pb[1]);
-      ctx.stroke();
+    /* 地面 */
+    if (opt.floor) {
+      ctx.lineWidth = 1;
+      for (i = -3; i <= 3; i++) {
+        pa = P(i * 20, -62, 70); pb = P(i * 20, -62, 190);
+        ctx.strokeStyle = 'rgba(86,150,214,0.055)';
+        ctx.beginPath(); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]); ctx.stroke();
+        pa = P(-70, -62, 70 + (i + 3) * 20); pb = P(70, -62, 70 + (i + 3) * 20);
+        ctx.beginPath(); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]); ctx.stroke();
+      }
     }
 
-    /* 粒子螺旋：立方体背后的先画 */
-    function drawDot(p3, rad, tint) {
-      var q = P(p3[0], p3[1], p3[2]);
-      var k2 = nearK(q[2]);
-      var a2 = 0.16 + 0.74 * k2;
-      var b2 = Math.max(1.1, 3.0 * (112 / q[2]));
-      ctx.fillStyle = 'rgba(' + tint[0] + ',' + tint[1] + ',' + tint[2] + ',' + (a2 * 0.11).toFixed(3) + ')';
-      ctx.beginPath();
-      ctx.arc(q[0], q[1], b2 * 3.2, 0, 6.2832);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(' + tint[0] + ',' + tint[1] + ',' + tint[2] + ',' + a2.toFixed(3) + ')';
-      ctx.beginPath();
-      ctx.arc(q[0], q[1], b2, 0, 6.2832);
-      ctx.fill();
-    }
-
-    var behind = [], front = [];
-    for (i = 0; i < DOTS.length; i++) {
-      if (DOTS[i][2] >= BOX.z) behind.push(DOTS[i]); else front.push(DOTS[i]);
-    }
-    for (i = 0; i < behind.length; i++) drawDot(behind[i], 0, [116, 214, 255]);
-
-    /* 立方体 */
-    var ay = t * BOX.yaw, ax = t * BOX.pitch;
-    var cy1 = Math.cos(ay), sy1 = Math.sin(ay);
-    var cx1 = Math.cos(ax), sx1 = Math.sin(ax);
-    var pts = [];
-    for (k = 0; k < 8; k++) {
-      var vx = VERT[k][0] * BOX.h, vy = VERT[k][1] * BOX.h, vz = VERT[k][2] * BOX.h;
-      var rx = vx * cy1 + vz * sy1;
-      var rz = -vx * sy1 + vz * cy1;
-      var ry = vy * cx1 - rz * sx1;
-      rz = vy * sx1 + rz * cx1;
-      pts.push(P(rx, ry, rz + BOX.z));
-    }
-    for (k = 0; k < EDGE.length; k++) {
-      pa = pts[EDGE[k][0]];
-      pb = pts[EDGE[k][1]];
+    /* 线段 */
+    for (i = 0; i < geo.segs.length; i++) {
+      pa = P(geo.segs[i][0][0], geo.segs[i][0][1], geo.segs[i][0][2]);
+      pb = P(geo.segs[i][1][0], geo.segs[i][1][1], geo.segs[i][1][2]);
       zz = (pa[2] + pb[2]) * 0.5;
       kk = nearK(zz);
-      ctx.strokeStyle = 'rgba(' + BOX.col[0] + ',' + BOX.col[1] + ',' + BOX.col[2] + ',' + (0.45 + 0.5 * kk).toFixed(3) + ')';
-      ctx.lineWidth = 1.1 + 1.4 * kk;
+      c = mixCol(pal.far, pal.near, kk);
+      ctx.strokeStyle = rgba(c, 0.16 + 0.74 * kk);
+      ctx.lineWidth = 0.7 + 1.9 * kk;
       ctx.beginPath();
       ctx.moveTo(pa[0], pa[1]);
       ctx.lineTo(pb[0], pb[1]);
       ctx.stroke();
     }
-    for (k = 0; k < 8; k++) {
-      pa = pts[k];
-      var aa = 0.35 + 0.6 * nearK(pa[2]);
-      ctx.fillStyle = 'rgba(190,244,255,' + (aa * 0.12).toFixed(3) + ')';
-      ctx.beginPath();
-      ctx.arc(pa[0], pa[1], 7, 0, 6.2832);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(226,250,255,' + aa.toFixed(3) + ')';
-      ctx.beginPath();
-      ctx.arc(pa[0], pa[1], 2.1, 0, 6.2832);
-      ctx.fill();
+
+    /* 点 */
+    for (i = 0; i < geo.pts.length; i++) {
+      pa = P(geo.pts[i][0], geo.pts[i][1], geo.pts[i][2]);
+      kk = nearK(pa[2]);
+      var r = Math.max(1.0, 3.0 * (112 / pa[2]) * geo.pts[i][3]);
+      a = 0.16 + 0.74 * kk;
+      if (opt.glow) {
+        ctx.fillStyle = rgba(pal.dot, a * 0.11);
+        ctx.beginPath(); ctx.arc(pa[0], pa[1], r * 3.2, 0, 6.2832); ctx.fill();
+      }
+      ctx.fillStyle = rgba(pal.dot, a);
+      ctx.beginPath(); ctx.arc(pa[0], pa[1], r, 0, 6.2832); ctx.fill();
     }
 
-    /* 立方体前面的粒子 */
-    for (i = 0; i < front.length; i++) drawDot(front[i], 0, [158, 224, 255]);
+    /* 文字牌：整体是一个固定深度的平面，所以视差是常数 */
+    for (i = 0; i < geo.texts.length; i++) {
+      var tx = geo.texts[i];
+      var u = cx + f * (tx.x - eyeX) / tx.z;
+      var v = cy - f * tx.y / tx.z;
+      var px = f * tx.s / tx.z;
+      kk = nearK(tx.z);
+      c = mixCol(pal.far, pal.near, kk);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = (tx.w || 600) + ' ' + px.toFixed(1) + 'px "Noto Sans SC", sans-serif';
+      if (opt.glow) {
+        ctx.shadowColor = rgba(pal.near, 0.85);
+        ctx.shadowBlur = px * 0.40;
+      }
+      ctx.fillStyle = rgba(c, 0.5 + 0.5 * kk);
+      ctx.fillText(tx.str, u, v);
+      ctx.shadowBlur = 0;
+    }
 
     ctx.restore();
   }
 
-  /* ---------- 整幅 ---------- */
+  /* ================= 整幅绘制 ================= */
   function paint(cv, o) {
     if (!cv) return;
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -598,24 +773,29 @@
 
     var ctx = cv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
 
-    var bg = ctx.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, '#070a11');
-    bg.addColorStop(0.55, '#0a0f1b');
-    bg.addColorStop(1, '#05070c');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
+    if (o.trail) {
+      ctx.fillStyle = 'rgba(6,9,15,0.26)';
+      ctx.fillRect(0, 0, W, H);
+    } else {
+      ctx.clearRect(0, 0, W, H);
+      var bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#070a11');
+      bg.addColorStop(0.55, '#0a0f1b');
+      bg.addColorStop(1, '#05070c');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+    }
 
     var gap = Math.min(o.gap, W * 0.36);
     var panelW = (W - gap) / 2;
     var f = panelW * (o.fMul || 0.50);
     var e = 3.25 * o.eyeMul;
-    var t = o.t || 0;
     var fs = Math.max(8, Math.min(11, panelW * 0.026));
+    var opt = { glow: o.glow, floor: o.floor };
 
     if (o.mono) {
-      drawView(ctx, 0, W, H, W / 2, H / 2, f, 0, t);
+      drawView(ctx, 0, W, H, W / 2, H / 2, f, 0, o.geo, o.pal, opt);
       ctx.fillStyle = 'rgba(255,203,107,.85)';
       ctx.font = '500 ' + fs + 'px "Noto Sans SC", sans-serif';
       ctx.textAlign = 'center';
@@ -626,8 +806,8 @@
     var p1 = (o.mode === 'parallel') ? -e : e;
     var p2 = (o.mode === 'parallel') ? e : -e;
 
-    drawView(ctx, 0, panelW, H, panelW / 2, H / 2, f, p1, t);
-    drawView(ctx, panelW + gap, panelW, H, panelW + gap + panelW / 2, H / 2, f, p2, t);
+    drawView(ctx, 0, panelW, H, panelW / 2, H / 2, f, p1, o.geo, o.pal, opt);
+    drawView(ctx, panelW + gap, panelW, H, panelW + gap + panelW / 2, H / 2, f, p2, o.geo, o.pal, opt);
 
     ctx.fillStyle = 'rgba(28,40,57,.9)';
     ctx.fillRect(panelW + gap / 2 - 0.5, 0, 1, H);
@@ -646,14 +826,20 @@
     ctx.fillText(tagB, panelW + gap + 10, H - 12);
   }
 
-  /* ---------- 状态 ---------- */
-  var state = { mode: 'cross', eyeMul: 1.5, gap: 36, anim: true, mono: false, t: 0 };
+  /* ================= 状态 ================= */
+  var state = {
+    mode: 'cross', eyeMul: 1.5, gap: 36,
+    anim: true, mono: false, trail: false, glow: true, floor: true,
+    speed: 1, scene: 'box', pal: 'cyan', t: 0
+  };
 
   var mainCv = document.getElementById('main');
   var cardCv = document.getElementById('card');
 
   var vEye = document.getElementById('vEye');
   var vGap = document.getElementById('vGap');
+  var vSpd = document.getElementById('vSpd');
+  var vScene = document.getElementById('vScene');
   var oNear = document.getElementById('oNear');
   var oFar = document.getElementById('oFar');
   var oSpan = document.getElementById('oSpan');
@@ -662,12 +848,9 @@
 
   function cardOpts() {
     return {
-      mode: 'parallel',
-      eyeMul: state.eyeMul * 0.62,
-      gap: 128,
-      fMul: 0.80,
-      mono: false,
-      t: state.t
+      mode: 'parallel', eyeMul: state.eyeMul * 0.62, gap: 128, fMul: 0.80,
+      mono: false, trail: state.trail && state.anim, glow: state.glow, floor: state.floor,
+      geo: null, pal: PALS[state.pal]
     };
   }
 
@@ -686,9 +869,7 @@
     oNear.textContent = dNear.toFixed(1) + ' px';
     oFar.textContent = dFar.toFixed(1) + ' px';
     oSpan.textContent = span.toFixed(1) + ' px（' + ratio.toFixed(1) + '% 画幅）';
-
-    var mm = (panelW + gap) / 3.7795;
-    oMM.textContent = '≈ ' + mm.toFixed(0) + ' mm';
+    oMM.textContent = '≈ ' + ((panelW + gap) / 3.7795).toFixed(0) + ' mm';
 
     if (state.eyeMul < 0.05) {
       oVerdict.textContent = '视差归零 → 退化成平面';
@@ -705,27 +886,74 @@
     }
   }
 
-  function renderAll() {
+  function frame() {
+    var geo = buildScene(state.scene, state.t);
     paint(mainCv, {
       mode: state.mode, eyeMul: state.eyeMul, gap: state.gap,
-      mono: state.mono, t: state.t
+      mono: state.mono, trail: state.trail && state.anim, glow: state.glow, floor: state.floor,
+      geo: geo, pal: PALS[state.pal]
     });
-    paint(cardCv, cardOpts());
-    readout();
+    var c = cardOpts();
+    c.geo = geo;
+    paint(cardCv, c);
+  }
+
+  function renderAll() { frame(); readout(); }
+
+  /* ================= 控件 ================= */
+  (function buildChips() {
+    var box = document.getElementById('sceneChips'), i, b;
+    for (i = 0; i < SCENE_LIST.length; i++) {
+      b = document.createElement('button');
+      b.className = 'chip' + (SCENE_LIST[i][0] === state.scene ? ' on' : '');
+      b.textContent = SCENE_LIST[i][1];
+      b.setAttribute('data-scene', SCENE_LIST[i][0]);
+      b.addEventListener('click', function () {
+        setScene(this.getAttribute('data-scene'));
+      });
+      box.appendChild(b);
+    }
+    var pb = document.getElementById('palChips');
+    Object.keys(PALS).forEach(function (k) {
+      var s = document.createElement('button');
+      s.className = 'sw' + (k === state.pal ? ' on' : '');
+      s.style.background = PALS[k].sw;
+      s.title = PALS[k].name;
+      s.setAttribute('data-pal', k);
+      s.addEventListener('click', function () {
+        state.pal = this.getAttribute('data-pal');
+        document.querySelectorAll('#palChips .sw').forEach(function (n) { n.classList.remove('on'); });
+        this.classList.add('on');
+        renderAll();
+      });
+      pb.appendChild(s);
+    });
+  })();
+
+  function setScene(k) {
+    state.scene = k;
+    document.querySelectorAll('#sceneChips .chip').forEach(function (n) {
+      n.classList.toggle('on', n.getAttribute('data-scene') === k);
+    });
+    for (var i = 0; i < SCENE_LIST.length; i++) {
+      if (SCENE_LIST[i][0] === k) vScene.textContent = SCENE_LIST[i][1];
+    }
+    state.t = 0;
+    frame();
   }
 
   document.getElementById('btnCross').addEventListener('click', function () {
     state.mode = 'cross';
     this.classList.add('on');
     document.getElementById('btnPara').classList.remove('on');
-    renderAll();
+    frame();
   });
 
   document.getElementById('btnPara').addEventListener('click', function () {
     state.mode = 'parallel';
     this.classList.add('on');
     document.getElementById('btnCross').classList.remove('on');
-    renderAll();
+    frame();
   });
 
   document.getElementById('rEye').addEventListener('input', function () {
@@ -740,16 +968,27 @@
     renderAll();
   });
 
-  document.getElementById('cAnim').addEventListener('change', function () {
-    state.anim = this.checked;
-    if (this.checked) startAnim();
+  document.getElementById('rSpd').addEventListener('input', function () {
+    state.speed = parseFloat(this.value);
+    vSpd.textContent = state.speed.toFixed(1) + '×';
   });
 
-  document.getElementById('cMono').addEventListener('change', function () {
-    state.mono = this.checked;
-    renderAll();
-  });
+  function toggle(id, key, after) {
+    var el = document.getElementById(id);
+    el.addEventListener('click', function () {
+      state[key] = !state[key];
+      this.classList.toggle('on', state[key]);
+      if (after) after();
+      renderAll();
+    });
+  }
+  toggle('fxGlow', 'glow');
+  toggle('fxFloor', 'floor');
+  toggle('fxTrail', 'trail');
+  toggle('fxMono', 'mono');
+  toggle('fxAnim', 'anim', function () { if (state.anim) startAnim(); });
 
+  /* ================= 动画 ================= */
   var last = 0, running = false;
 
   function loop(ts) {
@@ -757,12 +996,8 @@
     if (ts === undefined) ts = performance.now();
     var dt = last ? Math.min((ts - last) / 1000, 0.05) : 0.016;
     last = ts;
-    state.t += dt;
-    paint(mainCv, {
-      mode: state.mode, eyeMul: state.eyeMul, gap: state.gap,
-      mono: state.mono, t: state.t
-    });
-    paint(cardCv, cardOpts());
+    state.t += dt * state.speed;
+    frame();
     requestAnimationFrame(loop);
   }
 
@@ -772,6 +1007,20 @@
     last = 0;
     requestAnimationFrame(loop);
   }
+
+  /* 支持 #globe 这种直链 */
+  (function initHash() {
+    var h = (location.hash || '').replace('#', '');
+    for (var i = 0; i < SCENE_LIST.length; i++) {
+      if (SCENE_LIST[i][0] === h) state.scene = h;
+    }
+    var el = document.querySelector('#sceneChips .chip[data-scene="' + state.scene + '"]');
+    if (el) {
+      document.querySelectorAll('#sceneChips .chip').forEach(function (n) { n.classList.remove('on'); });
+      el.classList.add('on');
+      vScene.textContent = el.textContent;
+    }
+  })();
 
   window.addEventListener('resize', function () { renderAll(); });
 
